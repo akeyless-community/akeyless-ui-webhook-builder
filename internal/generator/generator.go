@@ -38,17 +38,23 @@ function run_rotate() {
     NEW_PASSWORD=$(dd bs=1000 count=1 if=/dev/urandom status=none | tr -dc '[:alnum:]' | head -c 15)
     
     # Use jq to update the recording JSON
-    UPDATED_RECORDING=$(echo "$PAYLOAD_VALUE" | jq --arg CURRENT_USERNAME "$CURRENT_USERNAME" \
-                                                  --arg CURRENT_PASSWORD "$CURRENT_PASSWORD" \
-                                                  --arg NEW_PASSWORD "$NEW_PASSWORD" '
+    JQ_FILTER=$(cat <<'AKEYLESS_JQ_FILTER'
         .recording.steps |= map(
             %s
         )
-    ')
+AKEYLESS_JQ_FILTER
+)
+    UPDATED_RECORDING=$(printf '%%s' "$PAYLOAD_VALUE" | jq --arg CURRENT_USERNAME "$CURRENT_USERNAME" \
+                                                  --arg CURRENT_PASSWORD "$CURRENT_PASSWORD" \
+                                                  --arg NEW_PASSWORD "$NEW_PASSWORD" \
+                                                  "$JQ_FILTER")
     
-    # Execute the updated recording using puppeteer-replay
-    echo "$UPDATED_RECORDING" | jq -r .recording > updated_recording.json
-    npx @puppeteer/replay updated_recording.json
+    # Execute the updated recording using puppeteer-replay (using a private temp file cleaned up on return)
+    RECORDING_FILE=$(mktemp)
+    chmod 600 "$RECORDING_FILE"
+    trap 'rm -f "$RECORDING_FILE"' RETURN
+    printf '%%s' "$UPDATED_RECORDING" | jq -r .recording > "$RECORDING_FILE"
+    npx @puppeteer/replay "$RECORDING_FILE"
     
     # Prepare the new payload
     NEW_PAYLOAD=$(echo "$UPDATED_RECORDING" | jq -r --arg NEW_PASSWORD "$NEW_PASSWORD" '{
@@ -69,7 +75,10 @@ function run_rotate() {
 	jqConditions := []string{}
 	for field, steps := range mappings {
 		for _, step := range steps {
-			selectorsJSON, _ := json.Marshal(step.Selectors)
+			selectorsJSON, err := json.Marshal(step.Selectors)
+			if err != nil {
+				return fmt.Errorf("marshal selectors: %w", err)
+			}
 			var value string
 			switch field {
 			case constants.FieldInputUsername:
@@ -89,7 +98,7 @@ function run_rotate() {
 
 	scriptContent = fmt.Sprintf(scriptContent, strings.Join(jqConditions, "\n            "))
 
-	err := os.WriteFile("custom_logic.sh", []byte(scriptContent), 0644)
+	err := os.WriteFile("custom_logic.sh", []byte(scriptContent), 0700)
 	if err != nil {
 		fmt.Printf("Error writing bash script: %v\n", err)
 		return err
