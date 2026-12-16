@@ -79,8 +79,8 @@ func runMain(cmd *cobra.Command, args []string) {
 		os.Exit(1)
 	}
 
-	// Write the payload to a file
-	err = os.WriteFile("payload.json", payloadJSON, 0644)
+	// Write the payload to a file with owner-only permissions
+	err = os.WriteFile("payload.json", payloadJSON, 0600)
 	if err != nil {
 		fmt.Printf("Error writing payload to file: %v\n", err)
 		os.Exit(1)
@@ -93,8 +93,8 @@ func runMain(cmd *cobra.Command, args []string) {
 
 	fmt.Printf("\nPassword change summary:\n")
 	fmt.Printf("Username: %s\n", username)
-	fmt.Printf("Old password: %s\n", oldPassword)
-	fmt.Printf("New password field value: %s\n", newPassword)
+	fmt.Printf("Old password: [redacted] (set=%t)\n", oldPassword != "")
+	fmt.Printf("New password: [redacted] (set=%t)\n", newPassword != "")
 	fmt.Println("\nNote: The 'password' field in payload.json contains the new password for the NEXT rotation.")
 }
 
